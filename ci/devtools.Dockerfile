@@ -36,12 +36,12 @@ RUN apt update \
         zip \
         unzip 
 
-RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] http://packages.cloud.google.com/apt cloud-sdk main" | \
+RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | \
     tee -a /etc/apt/sources.list.d/google-cloud-sdk.list \
     && curl -sSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | \
-    apt-key --keyring /usr/share/keyrings/cloud.google.gpg  add - \
+    gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg \
     && apt-get update -y \
-    && apt-get install google-cloud-sdk -y
+    && apt-get install -y google-cloud-cli
 
 WORKDIR /usr/local/vcpkg
 # Pin vcpkg to the latest released version. Renovatebot sends PRs when there is a new release.
@@ -55,3 +55,7 @@ ARG ARCH=amd64
 RUN curl -o /usr/bin/bazelisk -sSL "https://github.com/bazelbuild/bazelisk/releases/download/v1.15.0/bazelisk-linux-${ARCH}" && \
     chmod +x /usr/bin/bazelisk && \
     ln -s /usr/bin/bazelisk /usr/bin/bazel
+
+# Backport microsoft/vcpkg#39787: fetch the immutable v0.20.0 tag rather than
+# the mutable 0.20.0 branch for apache/thrift so the SHA512 checksum matches.
+RUN sed -i 's/REF "${VERSION}"/REF "v${VERSION}"/' /usr/local/vcpkg/ports/thrift/portfile.cmake
