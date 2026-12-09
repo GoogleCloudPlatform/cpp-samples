@@ -55,3 +55,7 @@ ARG ARCH=amd64
 RUN curl -o /usr/bin/bazelisk -sSL "https://github.com/bazelbuild/bazelisk/releases/download/v1.15.0/bazelisk-linux-${ARCH}" && \
     chmod +x /usr/bin/bazelisk && \
     ln -s /usr/bin/bazelisk /usr/bin/bazel
+
+# Backport microsoft/vcpkg#39787: fetch the immutable v0.20.0 tag rather than
+# the mutable 0.20.0 branch for apache/thrift so the SHA512 checksum matches.
+RUN sed -i 's/REF "${VERSION}"/REF "v${VERSION}"/' /usr/local/vcpkg/ports/thrift/portfile.cmake
