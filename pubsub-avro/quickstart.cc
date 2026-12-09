@@ -25,8 +25,10 @@
 #include "schema2.h"
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 
 int main(int argc, char* argv[]) try {
   if (argc != 4) {
@@ -58,30 +60,42 @@ int main(int argc, char* argv[]) try {
   avro::ValidSchema reader_schema;
   avro::compileJsonSchema(ifs, reader_schema);
 
+  std::mutex mu;
   std::unordered_map<std::string, avro::ValidSchema> revisions_to_schemas;
   auto session = subscriber.Subscribe(
-      [&](pubsub::Message const& message, pubsub::AckHandler h) {
-        // Get the reader schema revision for the message.
+      [&mu, &revisions_to_schemas, schema_client, reader_schema](
+          pubsub::Message const& message, pubsub::AckHandler h) {
+        // Get the schema revision for the message.
         auto schema_name = message.attributes()["googclient_schemaname"];
         auto schema_revision_id =
             message.attributes()["googclient_schemarevisionid"];
         // If we haven't received a message with this schema, look it up.
-        if (revisions_to_schemas.find(schema_revision_id) ==
-            revisions_to_schemas.end()) {
+        avro::ValidSchema writer_schema;
+        bool found = false;
+        {
+          std::lock_guard<std::mutex> lk(mu);
+          auto it = revisions_to_schemas.find(schema_revision_id);
+          if (it != revisions_to_schemas.end()) {
+            writer_schema = it->second;
+            found = true;
+          }
+        }
+        if (!found) {
           auto schema_path = schema_name + "@" + schema_revision_id;
-          // Use the schema client to get the path.
-          auto schema = schema_client.GetSchema(schema_path);
+          // Copy the schema client so concurrent callbacks do not share one
+          // instance.
+          auto client = schema_client;
+          auto schema = client.GetSchema(schema_path);
           if (!schema) {
             std::cout << "Schema not found:" << schema_path << "\n";
             return;
           }
-          avro::ValidSchema writer_schema;
           std::stringstream in;
           in << schema.value().definition();
           avro::compileJsonSchema(in, writer_schema);
-          revisions_to_schemas[schema_revision_id] = writer_schema;
+          std::lock_guard<std::mutex> lk(mu);
+          revisions_to_schemas.emplace(schema_revision_id, writer_schema);
         }
-        auto writer_schema = revisions_to_schemas[schema_revision_id];
 
         auto encoding = message.attributes()["googclient_schemaencoding"];
         if (encoding == "JSON") {
@@ -112,6 +126,13 @@ int main(int argc, char* argv[]) try {
   if (result == std::future_status::timeout) {
     std::cout << "timeout reached, ending session\n";
     session.cancel();
+  }
+  // Wait for the session to finish and all in-flight callbacks to complete
+  // before destroying objects captured by reference.
+  auto status = session.get();
+  if (!status.ok()) {
+    std::cerr << "Error in subscription: " << status << "\n";
+    return 1;
   }
 
   return 0;
