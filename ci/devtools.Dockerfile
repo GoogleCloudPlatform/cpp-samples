@@ -45,7 +45,7 @@ RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.
 
 WORKDIR /usr/local/vcpkg
 # Pin vcpkg to the latest released version. Renovatebot sends PRs when there is a new release.
-RUN curl -sSL "https://github.com/Microsoft/vcpkg/archive/2024.04.26.tar.gz" | \
+RUN curl -sSL "https://github.com/Microsoft/vcpkg/archive/2026.10.16.tar.gz" | \
     tar --strip-components=1 -zxf - \
     && ./bootstrap-vcpkg.sh \
     && /usr/local/vcpkg/vcpkg fetch cmake \
